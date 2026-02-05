@@ -255,9 +255,60 @@ python vector_store.py
 ```
 
 ### Test LLM Client
+
+**Run default tests:**
 ```bash
 python llm_client.py
-# Tests filter extraction on sample queries
+```
+
+**Test with custom prompts:**
+```bash
+# Simple chat test
+python llm_client.py --prompt "What is the capital of France?"
+
+# Test filter extraction
+python llm_client.py --prompt "Show me critical database incidents" --mode filter
+
+# Use API provider instead of LangChain (shows token usage)
+python llm_client.py --prompt "Hello world" --provider-type api
+
+# Test with OpenAI (requires OPENAI_API_KEY) - displays tokens and estimated cost
+python llm_client.py --prompt "Tell me a joke" --provider-type api --provider openai --model gpt-4o-mini
+
+# Creative mode with higher temperature
+python llm_client.py --prompt "Write a short poem" --temperature 0.8
+
+# Custom model
+python llm_client.py --prompt "Hello" --model llama3.2:1b
+```
+
+**Token Usage Tracking:**
+When using API providers (Ollama, OpenAI, Azure), the tool automatically displays:
+- 📊 Prompt tokens - tokens in your input
+- 📊 Completion tokens - tokens in LLM response  
+- 📊 Total tokens - sum of both
+- 💰 Estimated cost - for OpenAI models
+
+Example output:
+```
+💬 Response:
+Hello! How can I help you today?
+
+📊 Token Usage:
+   Prompt tokens: 15
+   Completion tokens: 8
+   Total tokens: 23
+   Estimated cost: $0.000007
+```
+
+**Available modes:**
+- `chat` (default) - Simple conversational prompt/response
+- `filter` - Extract incident filters from query
+- `test` - Run predefined test queries
+
+**All options:**
+```bash
+python llm_client.py --help
 ```
 
 ### Test RAG Orchestrator

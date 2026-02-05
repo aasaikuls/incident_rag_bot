@@ -5,11 +5,28 @@ Loads incidents from CSV, generates embeddings using Ollama,
 and stores in ChromaDB with persistence.
 """
 
+import logging
+import sys
 import pandas as pd
 from langchain_ollama import OllamaEmbeddings
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 import os
+
+# Configure logging with UTF-8 encoding
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.StreamHandler(sys.stdout)
+    ]
+)
+for handler in logging.root.handlers:
+    handler.setStream(sys.stdout)
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8')
+
+logger = logging.getLogger(__name__)
 
 
 CHROMA_PERSIST_DIR = "chroma_db"
@@ -77,13 +94,13 @@ def build_chroma_index(csv_path="data/synthetic_incidents.csv"):
         
         # Progress indicator
         if (idx + 1) % BATCH_SIZE == 0:
-            print(f"   Prepared {idx + 1:,} / {total_incidents:,} documents...")
+            logger.info(f"   Prepared {idx + 1:,} / {total_incidents:,} documents...")
     
-    print(f"✅ Prepared {len(documents):,} documents for embedding")
+    logger.info(f"✅ Prepared {len(documents):,} documents for embedding")
     
     # Create ChromaDB index with batching
-    print(f"\n💾 Creating ChromaDB index at: {CHROMA_PERSIST_DIR}")
-    print("⚠️  This may take several minutes depending on dataset size...")
+    logger.info(f"\n💾 Creating ChromaDB index at: {CHROMA_PERSIST_DIR}")
+    logger.info("⚠️  This may take several minutes depending on dataset size...")
     
     # Process in batches to avoid memory issues
     vectorstore = None
@@ -93,8 +110,8 @@ def build_chroma_index(csv_path="data/synthetic_incidents.csv"):
         batch_num = (i // BATCH_SIZE) + 1
         total_batches = (len(documents) + BATCH_SIZE - 1) // BATCH_SIZE
         
-        print(f"\n📊 Processing batch {batch_num}/{total_batches} ({len(batch)} documents)...")
-        print(f"   ⏳ Generating embeddings with Ollama {EMBEDDING_MODEL} (this may take 2-5 minutes per batch)...")
+        logger.info(f"\n📊 Processing batch {batch_num}/{total_batches} ({len(batch)} documents)...")
+        logger.info(f"   ⏳ Generating embeddings with Ollama {EMBEDDING_MODEL} (this may take 2-5 minutes per batch)...")
         
         if vectorstore is None:
             # Create initial vectorstore
@@ -108,12 +125,12 @@ def build_chroma_index(csv_path="data/synthetic_incidents.csv"):
             # Add to existing vectorstore
             vectorstore.add_documents(documents=batch)
         
-        print(f"   ✅ Batch {batch_num}/{total_batches} completed")
+        logger.info(f"   ✅ Batch {batch_num}/{total_batches} completed")
     
-    print(f"\n🎉 ChromaDB index successfully created!")
-    print(f"   Location: {os.path.abspath(CHROMA_PERSIST_DIR)}")
-    print(f"   Collection: {COLLECTION_NAME}")
-    print(f"   Total documents: {len(documents):,}")
+    logger.info(f"\n🎉 ChromaDB index successfully created!")
+    logger.info(f"   Location: {os.path.abspath(CHROMA_PERSIST_DIR)}")
+    logger.info(f"   Collection: {COLLECTION_NAME}")
+    logger.info(f"   Total documents: {len(documents):,}")
 
 
 def load_chroma_index():
@@ -130,7 +147,7 @@ def load_chroma_index():
             "Please run build_chroma_index() first."
         )
     
-    print(f"📂 Loading ChromaDB index from: {CHROMA_PERSIST_DIR}")
+    logger.info(f"📂 Loading ChromaDB index from: {CHROMA_PERSIST_DIR}")
     
     embeddings = OllamaEmbeddings(model=EMBEDDING_MODEL)
     
@@ -140,7 +157,7 @@ def load_chroma_index():
         persist_directory=CHROMA_PERSIST_DIR
     )
     
-    print(f"✅ ChromaDB index loaded successfully")
+    logger.info(f"✅ ChromaDB index loaded successfully")
     
     return vectorstore
 
@@ -167,32 +184,32 @@ def main():
     
     # Check if index exists
     if os.path.exists(CHROMA_PERSIST_DIR) and not args.rebuild:
-        print(f"⚠️  ChromaDB index already exists at: {CHROMA_PERSIST_DIR}")
-        print("   Use --rebuild flag to recreate the index")
+        logger.info(f"⚠️  ChromaDB index already exists at: {CHROMA_PERSIST_DIR}")
+        logger.info("   Use --rebuild flag to recreate the index")
         
         # Test loading
-        print("\n🧪 Testing index load...")
+        logger.info("\n🧪 Testing index load...")
         vectorstore = load_chroma_index()
         
         # Test query
-        print("\n🔍 Testing sample query...")
+        logger.info("\n🔍 Testing sample query...")
         test_query = "database timeout issues"
         results = vectorstore.similarity_search(test_query, k=3)
         
-        print(f"\n   Query: '{test_query}'")
-        print(f"   Results found: {len(results)}")
+        logger.info(f"\n   Query: '{test_query}'")
+        logger.info(f"   Results found: {len(results)}")
         
         for i, doc in enumerate(results, 1):
-            print(f"\n   Result {i}:")
-            print(f"      Incident ID: {doc.metadata['incident_id']}")
-            print(f"      Category: {doc.metadata['category']}")
-            print(f"      Priority: {doc.metadata['priority']}")
-            print(f"      Service: {doc.metadata['service_name']}")
+            logger.info(f"\n   Result {i}:")
+            logger.info(f"      Incident ID: {doc.metadata['incident_id']}")
+            logger.info(f"      Category: {doc.metadata['category']}")
+            logger.info(f"      Priority: {doc.metadata['priority']}")
+            logger.info(f"      Service: {doc.metadata['service_name']}")
         
     else:
         # Build index
         if args.rebuild and os.path.exists(CHROMA_PERSIST_DIR):
-            print(f"🗑️  Removing existing index...")
+            logger.info(f"🗑️  Removing existing index...")
             import shutil
             shutil.rmtree(CHROMA_PERSIST_DIR)
         

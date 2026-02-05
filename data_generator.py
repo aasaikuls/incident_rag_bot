@@ -8,8 +8,25 @@ Usage: python data_generator.py --count 50000
 import argparse
 import csv
 import random
+import logging
+import sys
 from datetime import datetime, timedelta
 from faker import Faker
+
+# Configure logging with UTF-8 encoding
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.StreamHandler(sys.stdout)
+    ]
+)
+for handler in logging.root.handlers:
+    handler.setStream(sys.stdout)
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8')
+
+logger = logging.getLogger(__name__)
 
 fake = Faker()
 
@@ -243,7 +260,7 @@ def generate_incidents(count):
         
         # Progress indicator
         if i % 10000 == 0:
-            print(f"Generated {i:,} incidents...")
+            logger.info(f"Generated {i:,} incidents...")
     
     return incidents
 
@@ -263,7 +280,7 @@ def save_to_csv(incidents, filename):
         writer.writeheader()
         writer.writerows(incidents)
     
-    print(f"\n✅ Successfully saved {len(incidents):,} incidents to {filename}")
+    logger.info(f"\n✅ Successfully saved {len(incidents):,} incidents to {filename}")
 
 
 def main():
@@ -283,18 +300,18 @@ def main():
     
     args = parser.parse_args()
     
-    print(f"🚀 Generating {args.count:,} synthetic incidents...")
-    print(f"📊 Categories: {len(CATEGORIES)}")
-    print(f"🔧 Services: {len(SERVICES)}")
-    print(f"👥 Assignment Groups: {len(ASSIGNMENT_GROUPS)}")
-    print()
+    logger.info(f"🚀 Generating {args.count:,} synthetic incidents...")
+    logger.info(f"📊 Categories: {len(CATEGORIES)}")
+    logger.info(f"🔧 Services: {len(SERVICES)}")
+    logger.info(f"👥 Assignment Groups: {len(ASSIGNMENT_GROUPS)}")
+    logger.info("")
     
     incidents = generate_incidents(args.count)
     save_to_csv(incidents, args.output)
     
     # Print statistics
-    print("\n📈 Dataset Statistics:")
-    print(f"   Total Incidents: {len(incidents):,}")
+    logger.info("\n📈 Dataset Statistics:")
+    logger.info(f"   Total Incidents: {len(incidents):,}")
     
     priority_counts = {}
     category_counts = {}
@@ -303,16 +320,16 @@ def main():
         priority_counts[inc['priority']] = priority_counts.get(inc['priority'], 0) + 1
         category_counts[inc['category']] = category_counts.get(inc['category'], 0) + 1
     
-    print("\n   Priority Distribution:")
+    logger.info("\n   Priority Distribution:")
     for priority in PRIORITIES:
         count = priority_counts.get(priority, 0)
         percentage = (count / len(incidents)) * 100
-        print(f"      {priority}: {count:,} ({percentage:.1f}%)")
+        logger.info(f"      {priority}: {count:,} ({percentage:.1f}%)")
     
-    print("\n   Category Distribution:")
+    logger.info("\n   Category Distribution:")
     for category, count in sorted(category_counts.items()):
         percentage = (count / len(incidents)) * 100
-        print(f"      {category}: {count:,} ({percentage:.1f}%)")
+        logger.info(f"      {category}: {count:,} ({percentage:.1f}%)")
 
 
 if __name__ == "__main__":

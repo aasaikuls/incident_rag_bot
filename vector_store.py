@@ -4,9 +4,26 @@ Vector Store Wrapper for ChromaDB
 Provides high-level interface for similarity search with metadata filtering.
 """
 
+import logging
+import sys
 from langchain_ollama import OllamaEmbeddings
 from langchain_chroma import Chroma
 import os
+
+# Configure logging with UTF-8 encoding
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.StreamHandler(sys.stdout)
+    ]
+)
+for handler in logging.root.handlers:
+    handler.setStream(sys.stdout)
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8')
+
+logger = logging.getLogger(__name__)
 
 
 CHROMA_PERSIST_DIR = "chroma_db"
@@ -30,7 +47,7 @@ class VectorStore:
                 "Please run embedder.py to build the index first."
             )
         
-        print(f"📂 Loading ChromaDB index from: {CHROMA_PERSIST_DIR}")
+        logger.info(f"📂 Loading ChromaDB index from: {CHROMA_PERSIST_DIR}")
         
         # Initialize embeddings
         self.embeddings = OllamaEmbeddings(model=EMBEDDING_MODEL)
@@ -42,7 +59,7 @@ class VectorStore:
             persist_directory=CHROMA_PERSIST_DIR
         )
         
-        print("✅ Vector store loaded successfully")
+        logger.info("✅ Vector store loaded successfully")
         
         return self
     
@@ -146,67 +163,67 @@ class VectorStore:
 def main():
     """Test vector store functionality"""
     
-    print("🧪 Testing Vector Store\n")
+    logger.info("🧪 Testing Vector Store\n")
     
     # Load vector store
     vs = VectorStore()
     vs.load_index()
     
-    print("\n" + "="*60)
-    print("Test 1: Basic similarity search")
-    print("="*60)
+    logger.info("\n" + "="*60)
+    logger.info("Test 1: Basic similarity search")
+    logger.info("="*60)
     
     query1 = "database timeout and connection issues"
-    print(f"\nQuery: '{query1}'")
+    logger.info(f"\nQuery: '{query1}'")
     
     results = vs.search(query1, k=3)
     
-    print(f"Found {len(results)} results:\n")
+    logger.info(f"Found {len(results)} results:\n")
     for i, doc in enumerate(results, 1):
-        print(f"{i}. Incident ID: {doc.metadata['incident_id']}")
-        print(f"   Category: {doc.metadata['category']} - {doc.metadata['subcategory']}")
-        print(f"   Priority: {doc.metadata['priority']}")
-        print(f"   Service: {doc.metadata['service_name']}")
-        print(f"   Content preview: {doc.page_content[:100]}...")
-        print()
+        logger.info(f"{i}. Incident ID: {doc.metadata['incident_id']}")
+        logger.info(f"   Category: {doc.metadata['category']} - {doc.metadata['subcategory']}")
+        logger.info(f"   Priority: {doc.metadata['priority']}")
+        logger.info(f"   Service: {doc.metadata['service_name']}")
+        logger.info(f"   Content preview: {doc.page_content[:100]}...")
+        logger.info("")
     
-    print("\n" + "="*60)
-    print("Test 2: Filtered search (Priority = P1)")
-    print("="*60)
+    logger.info("\n" + "="*60)
+    logger.info("Test 2: Filtered search (Priority = P1)")
+    logger.info("="*60)
     
     query2 = "network issues"
     filters2 = {"priority": "P1"}
-    print(f"\nQuery: '{query2}'")
-    print(f"Filters: {filters2}")
+    logger.info(f"\nQuery: '{query2}'")
+    logger.info(f"Filters: {filters2}")
     
     results = vs.search(query2, k=3, filters=filters2)
     
-    print(f"Found {len(results)} results:\n")
+    logger.info(f"Found {len(results)} results:\n")
     for i, doc in enumerate(results, 1):
-        print(f"{i}. Incident ID: {doc.metadata['incident_id']}")
-        print(f"   Category: {doc.metadata['category']}")
-        print(f"   Priority: {doc.metadata['priority']}")
-        print(f"   Service: {doc.metadata['service_name']}")
-        print()
+        logger.info(f"{i}. Incident ID: {doc.metadata['incident_id']}")
+        logger.info(f"   Category: {doc.metadata['category']}")
+        logger.info(f"   Priority: {doc.metadata['priority']}")
+        logger.info(f"   Service: {doc.metadata['service_name']}")
+        logger.info("")
     
-    print("\n" + "="*60)
-    print("Test 3: Multi-filter search (Category + Priority)")
-    print("="*60)
+    logger.info("\n" + "="*60)
+    logger.info("Test 3: Multi-filter search (Category + Priority)")
+    logger.info("="*60)
     
     query3 = "authentication problems"
     filters3 = {"category": "Authentication", "priority": "P2"}
-    print(f"\nQuery: '{query3}'")
-    print(f"Filters: {filters3}")
+    logger.info(f"\nQuery: '{query3}'")
+    logger.info(f"Filters: {filters3}")
     
     results = vs.search(query3, k=3, filters=filters3)
     
-    print(f"Found {len(results)} results:\n")
+    logger.info(f"Found {len(results)} results:\n")
     for i, doc in enumerate(results, 1):
-        print(f"{i}. Incident ID: {doc.metadata['incident_id']}")
-        print(f"   Category: {doc.metadata['category']}")
-        print(f"   Priority: {doc.metadata['priority']}")
-        print(f"   Resolution: {doc.metadata['resolution_notes'][:80]}...")
-        print()
+        logger.info(f"{i}. Incident ID: {doc.metadata['incident_id']}")
+        logger.info(f"   Category: {doc.metadata['category']}")
+        logger.info(f"   Priority: {doc.metadata['priority']}")
+        logger.info(f"   Resolution: {doc.metadata['resolution_notes'][:80]}...")
+        logger.info("")
 
 
 if __name__ == "__main__":

@@ -1,29 +1,58 @@
 """
-LLM Client for Filter Extraction and Answer Generation
+LLM Client - Backward Compatible Wrapper
 
-Uses Ollama llm models for intelligent query processing.
+Provides backward compatibility with existing code while using the new modular architecture:
+- llm_provider.py: Low-level LLM access (LangChain/API)
+- llm_service.py: High-level business logic (filter extraction, answer generation)
+- prompts.yaml: Externalized prompts configuration
+
+For new code, prefer using llm_service.create_llm_service() directly.
 """
 
-import json
-from langchain_ollama import ChatOllama
-from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
+import argparse
+import logging
+import sys
+from typing import Dict, List, Optional
+from llm_provider import LangChainProvider, APIProvider
+from llm_service import LLMService
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[logging.StreamHandler(sys.stdout)]
+)
+for handler in logging.root.handlers:
+    handler.setStream(sys.stdout)
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8')
+
+logger = logging.getLogger(__name__)
 
 LANGUAGE_MODEL = "llama3.2:3b"
 
+
 class LLMClient:
-    """Client for interacting with Ollama LLM"""
+    """
+    Backward compatible LLM client using LangChain with Ollama
     
-    def __init__(self, model=LANGUAGE_MODEL):
+    This wraps the new modular architecture for backward compatibility.
+    For new code, use: llm_service.create_llm_service("langchain")
+    """
+    
+    def __init__(self, model: str = LANGUAGE_MODEL, temperature: float = 0.1):
         """
-        Initialize LLM client
+        Initialize LLM client with LangChain
         
         Args:
             model: Ollama model name
+            temperature: Sampling temperature
         """
         self.model = model
-        self.llm = ChatOllama(model=model, temperature=0.1)
+        provider = LangChainProvider(model=model, temperature=temperature)
+        self.service = LLMService(provider)
     
-    def extract_filters(self, query):
+    def extract_filters(self, query: str) -> Dict:
         """
         Extract metadata filters from natural language query
         
@@ -31,284 +60,254 @@ class LLMClient:
             query: User query string
         
         Returns:
-            Dict with filters (empty dict if no filters detected or on error)
-            Example: {"priority": "P1", "category": "Database"}
+            Dict with filters (empty dict if no filters detected)
         """
-        
-        system_prompt = """You are an expert at analyzing incident management queries and extracting filter criteria.
-
-Your task: Extract filtering parameters from user queries for incident search.
-
-Available filters:
-- priority: P1 (critical), P2 (high), P3 (medium), P4 (low)
-- category: Network, Database, Authentication, Application, Deployment
-- service_name: any mentioned service name
-
-Mapping rules:
-- "critical", "urgent", "severe" → priority: P1
-- "high priority", "important" → priority: P2
-- "medium priority", "moderate" → priority: P3
-- "low priority", "minor" → priority: P4
-- "database", "DB", "sql" → category: Database
-- "network", "firewall", "DNS", "VPN" → category: Network
-- "auth", "login", "SSO", "authentication" → category: Authentication
-- "application", "app", "API" → category: Application
-- "deployment", "release", "build" → category: Deployment
-
-Output format (JSON only, no other text):
-{
-  "priority": "P1" or null,
-  "category": "Database" or null,
-  "service_name": "Service Name" or null
-}
-
-If no filters detected, return:
-{
-  "priority": null,
-  "category": null,
-  "service_name": null
-}
-
-Examples:
-
-Query: "Show me critical database incidents"
-Output: {"priority": "P1", "category": "Database", "service_name": null}
-
-Query: "Login failures in authentication service"
-Output: {"priority": null, "category": "Authentication", "service_name": "authentication service"}
-
-Query: "What are common network issues?"
-Output: {"priority": null, "category": "Network", "service_name": null}
-
-Query: "Tell me about incident resolution"
-Output: {"priority": null, "category": null, "service_name": null}
-
-Remember: Only output valid JSON, nothing else."""
-
-        try:
-            messages = [
-                SystemMessage(content=system_prompt),
-                HumanMessage(content=f"Query: {query}")
-            ]
-            
-            response = self.llm.invoke(messages)
-            content = response.content.strip()
-            
-            # Try to extract JSON from response
-            # Handle cases where LLM adds markdown code blocks
-            if "```json" in content:
-                content = content.split("```json")[1].split("```")[0].strip()
-            elif "```" in content:
-                content = content.split("```")[1].split("```")[0].strip()
-            
-            # Parse JSON
-            filters = json.loads(content)
-            
-            # Clean up null values and empty strings
-            cleaned_filters = {
-                k: v for k, v in filters.items()
-                if v is not None and v != "" and v != "null"
-            }
-            
-            return cleaned_filters
-            
-        except (json.JSONDecodeError, Exception) as e:
-            # Fallback: return empty dict for pure semantic search
-            print(f"⚠️  Filter extraction failed: {e}")
-            print("   Proceeding with semantic search only")
-            return {}
+        return self.service.extract_filters(query)
     
-    def generate_answer(self, query, context, chat_history, applied_filters):
+    def generate_answer(self, query: str, context, 
+                       chat_history: List[Dict], 
+                       applied_filters: Dict) -> str:
         """
-        Generate answer based on retrieved incidents and conversation history
+        Generate answer based on retrieved incidents
         
         Args:
             query: User query
-            context: Retrieved incident documents formatted as text
-            chat_history: List of previous conversation messages (last 10)
+            context: Retrieved incident documents (list of Document objects)
+            chat_history: List of previous conversation messages
             applied_filters: Dict of filters that were applied
         
         Returns:
             Generated answer as markdown string
         """
-        
-        system_prompt = """You are an expert Incident Management Assistant specializing in ServiceNow-like incident analysis.
+        return self.service.generate_answer(query, context, chat_history, applied_filters)
 
-Your role:
-1. Answer questions ONLY using the retrieved incident data provided
-2. Provide similar incident IDs when relevant
-3. Suggest resolution steps based on past incidents
-4. Identify common patterns and root causes
-5. Be concise and actionable
 
-Response format (Markdown):
-- Start with a direct answer to the user's question
-- List relevant incident IDs with brief summaries
-- Provide resolution recommendations based on past incidents
-- Mention common root causes if applicable
-
-Guidelines:
-- Use bullet points for clarity
-- Reference specific incident IDs (e.g., INC0001234)
-- Focus on actionable insights
-- If no relevant incidents found, say so clearly
-- Consider conversation history for context
-- Acknowledge applied filters when relevant
-
-Example response format:
-
-Based on the retrieved incidents, here's what I found:
-
-**Similar Incidents:**
-- **INC0001234** - Database timeout in Payment Gateway (P1)
-- **INC0005678** - Connection pool exhaustion in Order Service (P2)
-
-**Common Resolution Steps:**
-1. Increase database connection pool size
-2. Optimize slow queries and rebuild indexes
-3. Kill long-running queries if necessary
-
-**Root Causes Identified:**
-- Missing indexes on frequently queried tables
-- Connection pool configuration too low
-- Unoptimized queries with full table scans
-
-**Recommendation:** Monitor connection pool utilization and apply query optimizations."""
-
-        # Format context
-        context_text = self._format_context(context)
-        
-        # Format chat history
-        history_text = self._format_chat_history(chat_history)
-        
-        # Build user message
-        user_message = f"""Conversation History:
-{history_text}
-
-Retrieved Incidents:
-{context_text}
-
-Applied Filters: {applied_filters if applied_filters else "None (semantic search only)"}
-
-Current Query: {query}
-
-Please provide a helpful response based on the retrieved incidents."""
-
-        try:
-            messages = [
-                SystemMessage(content=system_prompt),
-                HumanMessage(content=user_message)
-            ]
-            
-            response = self.llm.invoke(messages)
-            return response.content.strip()
-            
-        except Exception as e:
-            return f"⚠️ Error generating response: {e}"
+class LLMClientAPI:
+    """
+    API-based LLM client supporting multiple providers
     
-    def _format_context(self, documents):
-        """Format retrieved documents for LLM context"""
-        
-        if not documents:
-            return "No incidents found matching the query."
-        
-        context = []
-        
-        for i, doc in enumerate(documents, 1):
-            metadata = doc.metadata
-            
-            incident_text = f"""
-Incident {i}:
-- ID: {metadata.get('incident_id', 'N/A')}
-- Category: {metadata.get('category', 'N/A')} - {metadata.get('subcategory', 'N/A')}
-- Priority: {metadata.get('priority', 'N/A')}
-- Service: {metadata.get('service_name', 'N/A')}
-- Assignment: {metadata.get('assignment_group', 'N/A')}
-- Resolution: {metadata.get('resolution_notes', 'N/A')}
-- Root Cause: {metadata.get('root_cause', 'N/A')}
-"""
-            context.append(incident_text)
-        
-        return "\n".join(context)
+    This wraps the new modular architecture for backward compatibility.
+    For new code, use: llm_service.create_llm_service("api", provider="...")
+    """
     
-    def _format_chat_history(self, chat_history):
-        """Format chat history for context"""
+    def __init__(self,
+                 provider: str = "ollama",
+                 model: Optional[str] = None,
+                 base_url: Optional[str] = None,
+                 api_key: Optional[str] = None,
+                 temperature: float = 0.1):
+        """
+        Initialize API-based LLM client
         
-        if not chat_history:
-            return "No previous conversation."
+        Args:
+            provider: Provider name ("ollama", "openai", "azure", "custom")
+            model: Model name (uses provider default if not specified)
+            base_url: Custom API base URL
+            api_key: API key
+            temperature: Sampling temperature
+        """
+        provider_instance = APIProvider(
+            provider=provider,
+            model=model,
+            base_url=base_url,
+            api_key=api_key,
+            temperature=temperature
+        )
+        self.service = LLMService(provider_instance)
+        self.provider = provider
+        self.model = provider_instance.model
+    
+    def extract_filters(self, query: str) -> Dict:
+        """
+        Extract metadata filters from natural language query
         
-        history = []
-        for msg in chat_history[-10:]:  # Last 10 messages only
-            role = msg.get("role", "user")
-            content = msg.get("content", "")
-            history.append(f"{role.upper()}: {content[:150]}...")  # Truncate long messages
+        Args:
+            query: User query string
         
-        return "\n".join(history)
+        Returns:
+            Dict with filters (empty dict if no filters detected)
+        """
+        return self.service.extract_filters(query)
+    
+    def generate_answer(self, query: str, context,
+                       chat_history: List[Dict],
+                       applied_filters: Dict) -> str:
+        """
+        Generate answer based on retrieved incidents
+        
+        Args:
+            query: User query
+            context: Retrieved incident documents (list of Document objects)
+            chat_history: List of previous conversation messages
+            applied_filters: Dict of filters that were applied
+        
+        Returns:
+            Generated answer as markdown string
+        """
+        return self.service.generate_answer(query, context, chat_history, applied_filters)
 
 
 def main():
-    """Test LLM client functionality"""
+    """Test LLM clients with command-line arguments"""
     
-    print("🧪 Testing LLM Client\n")
+    parser = argparse.ArgumentParser(
+        description='Test LLM client with custom prompts',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  # Simple prompt test
+  python llm_client.py --prompt "What is the capital of France?"
+  
+  # Filter extraction test
+  python llm_client.py --prompt "Show me critical database incidents" --mode filter
+  
+  # Use API provider (Ollama)
+  python llm_client.py --prompt "Hello" --provider-type api
+  
+  # Use OpenAI
+  python llm_client.py --prompt "Hello" --provider-type api --provider openai --model gpt-4o-mini
+  
+  # Custom temperature
+  python llm_client.py --prompt "Write a creative story" --temperature 0.8
+        """
+    )
     
-    client = LLMClient()
+    parser.add_argument(
+        '--prompt', '-p',
+        type=str,
+        help='Prompt to test with the LLM'
+    )
     
-    print("="*60)
-    print("Test 1: Filter Extraction")
-    print("="*60)
+    parser.add_argument(
+        '--mode', '-m',
+        choices=['chat', 'filter', 'test'],
+        default='chat',
+        help='Mode: chat (simple chat), filter (extract filters), test (run default tests)'
+    )
     
-    test_queries = [
-        "Show me critical database incidents",
-        "What are common network timeout issues?",
-        "Login failures in authentication service",
-        "Tell me about incident resolution strategies",
-        "High priority deployment problems",
-        "P1 incidents in payment gateway"
-    ]
+    parser.add_argument(
+        '--provider-type',
+        choices=['langchain', 'api'],
+        default='langchain',
+        help='Provider type: langchain or api (default: langchain)'
+    )
     
-    for query in test_queries:
-        print(f"\nQuery: '{query}'")
-        filters = client.extract_filters(query)
-        print(f"Extracted filters: {filters}")
+    parser.add_argument(
+        '--provider',
+        default='ollama',
+        help='API provider name (ollama, openai, azure, custom) - only for api type'
+    )
     
-    print("\n" + "="*60)
-    print("Test 2: Answer Generation")
-    print("="*60)
+    parser.add_argument(
+        '--model',
+        help='Model name (default: llama3.2:3b for ollama, provider default for others)'
+    )
     
-    # Mock context
-    mock_context = """
-Incident 1:
-- ID: INC0001234
-- Category: Database - Connection Timeout
-- Priority: P1
-- Service: Payment Gateway
-- Resolution: Increased connection pool size, optimized queries
-- Root Cause: Missing database index causing slow queries
+    parser.add_argument(
+        '--temperature', '-t',
+        type=float,
+        default=0.1,
+        help='Temperature for response generation (0.0-1.0, default: 0.1)'
+    )
+    
+    args = parser.parse_args()
+    
+    # If no prompt and mode is not test, run default tests
+    if not args.prompt and args.mode != 'test':
+        args.mode = 'test'
+    
+    logger.info("🧪 LLM Client Test\n")
+    
+    try:
+        # Create client based on provider type
+        if args.provider_type == 'langchain':
+            logger.info("Using LangChain Provider (Ollama)")
+            model = args.model or LANGUAGE_MODEL
+            client = LLMClient(model=model, temperature=args.temperature)
+        else:  # api
+            logger.info(f"Using API Provider: {args.provider}")
+            client = LLMClientAPI(
+                provider=args.provider,
+                model=args.model,
+                temperature=args.temperature
+            )
+        
+        if args.mode == 'test':
+            # Run default tests
+            logger.info("="*60)
+            logger.info("Running Default Tests")
+            logger.info("="*60)
+            
+            test_queries = [
+                "Show me critical database incidents",
+                "What are common network timeout issues?",
+                "Login failures in authentication service"
+            ]
+            
+            for query in test_queries:
+                logger.info(f"\nQuery: '{query}'")
+                filters = client.extract_filters(query)
+                logger.info(f"Filters: {filters}")
+            
+            logger.info("\n✅ Tests completed")
+            
+        elif args.mode == 'filter':
+            # Test filter extraction
+            logger.info("="*60)
+            logger.info("Filter Extraction Mode")
+            logger.info("="*60)
+            logger.info(f"\nPrompt: {args.prompt}")
+            
+            filters = client.extract_filters(args.prompt)
+            
+            logger.info(f"\n📋 Extracted Filters:")
+            if filters:
+                for key, value in filters.items():
+                    logger.info(f"   {key}: {value}")
+            else:
+                logger.info("   No filters detected (will use semantic search)")
+        
+        else:  # chat mode
+            # Test simple chat with raw provider
+            logger.info("="*60)
+            logger.info("Chat Mode")
+            logger.info("="*60)
+            logger.info(f"\nPrompt: {args.prompt}")
+            
+            # Access the provider directly for simple chat
+            messages = [
+                {"role": "system", "content": "You are a helpful assistant."},
+                {"role": "user", "content": args.prompt}
+            ]
+            
+            response = client.service.provider.chat(messages)
+            
+            logger.info(f"\n💬 Response:\n{response}")
+            
+            # Display token usage if available
+            token_usage = client.service.provider.get_token_usage()
+            if token_usage:
+                logger.info(f"\n📊 Token Usage:")
+                logger.info(f"   Prompt tokens: {token_usage['prompt_tokens']}")
+                logger.info(f"   Completion tokens: {token_usage['completion_tokens']}")
+                logger.info(f"   Total tokens: {token_usage['total_tokens']}")
+                
+                # Estimate cost for OpenAI (if applicable)
+                if args.provider == 'openai':
+                    # Rough estimates for gpt-4o-mini (as of 2024)
+                    prompt_cost = token_usage['prompt_tokens'] * 0.00015 / 1000
+                    completion_cost = token_usage['completion_tokens'] * 0.0006 / 1000
+                    total_cost = prompt_cost + completion_cost
+                    logger.info(f"   Estimated cost: ${total_cost:.6f}")
 
-Incident 2:
-- ID: INC0005678
-- Category: Database - Connection Pool
-- Priority: P2
-- Service: Order Service
-- Resolution: Restarted database instance, cleared connections
-- Root Cause: Connection leak in application code
-"""
-    
-    query = "How were database timeout issues resolved?"
-    chat_history = []
-    applied_filters = {"category": "Database"}
-    
-    print(f"\nQuery: '{query}'")
-    print(f"Applied filters: {applied_filters}")
-    print("\nGenerating answer...\n")
-    
-    # Note: This will call the actual LLM
-    # Uncomment to test (requires Ollama running)
-    # answer = client.generate_answer(query, mock_context, chat_history, applied_filters)
-    # print(answer)
-    
-    print("✅ LLM client tests completed")
-    print("   (Uncomment generate_answer call to test with live LLM)")
+        
+        logger.info("\n✅ Test completed successfully")
+        
+    except Exception as e:
+        logger.error(f"\n❌ Test failed: {e}")
+        import traceback
+        traceback.print_exc()
+        sys.exit(1)
 
 
 if __name__ == "__main__":

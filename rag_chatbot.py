@@ -4,8 +4,25 @@ RAG Chatbot Orchestrator
 Coordinates the entire RAG workflow with conversation memory.
 """
 
+import logging
+import sys
 from vector_store import VectorStore
 from llm_client import LLMClient
+
+# Configure logging with UTF-8 encoding
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.StreamHandler(sys.stdout)
+    ]
+)
+for handler in logging.root.handlers:
+    handler.setStream(sys.stdout)
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8')
+
+logger = logging.getLogger(__name__)
 
 
 class RAGChatbot:
@@ -14,7 +31,7 @@ class RAGChatbot:
     def __init__(self):
         """Initialize RAG chatbot components"""
         
-        print("🤖 Initializing RAG Chatbot...")
+        logger.info("🤖 Initializing RAG Chatbot...")
         
         # Initialize components
         self.vector_store = VectorStore()
@@ -27,9 +44,9 @@ class RAGChatbot:
         # Load vector store
         try:
             self.vector_store.load_index()
-            print("✅ RAG Chatbot ready!")
+            logger.info("✅ RAG Chatbot ready!")
         except FileNotFoundError as e:
-            print(f"❌ Error: {e}")
+            logger.error(f"❌ Error: {e}")
             raise
     
     def chat(self, query):
@@ -46,32 +63,32 @@ class RAGChatbot:
                 - retrieved_incidents: List of incident IDs
         """
         
-        print(f"\n💬 Processing query: '{query}'")
+        logger.info(f"\n💬 Processing query: '{query}'")
         
         # Step 1: Extract filters from query
-        print("🔍 Extracting filters...")
+        logger.info("🔍 Extracting filters...")
         filters = self.llm_client.extract_filters(query)
         
         if filters:
-            print(f"   ✅ Filters detected: {filters}")
+            logger.info(f"   ✅ Filters detected: {filters}")
         else:
-            print("   ℹ️  No filters detected - using semantic search")
+            logger.info("   ℹ️  No filters detected - using semantic search")
         
         # Step 2: Search vector store
-        print("📊 Searching incident database...")
+        logger.info("📊 Searching incident database...")
         documents = self.vector_store.search(
             query=query,
             k=5,
             filters=filters
         )
         
-        print(f"   ✅ Retrieved {len(documents)} incidents")
+        logger.info(f"   ✅ Retrieved {len(documents)} incidents")
         
         # Extract incident IDs
         incident_ids = [doc.metadata.get('incident_id', 'N/A') for doc in documents]
         
         # Step 3: Generate answer using LLM
-        print("💡 Generating response...")
+        logger.info("💡 Generating response...")
         answer = self.llm_client.generate_answer(
             query=query,
             context=documents,
@@ -79,7 +96,7 @@ class RAGChatbot:
             applied_filters=filters
         )
         
-        print("   ✅ Response generated")
+        logger.info("   ✅ Response generated")
         
         # Step 4: Update conversation history
         self._update_history(query, answer)
@@ -123,7 +140,7 @@ class RAGChatbot:
     def clear_history(self):
         """Clear conversation history"""
         self.chat_history = []
-        print("🗑️  Conversation history cleared")
+        logger.info("🗑️  Conversation history cleared")
     
     def get_incident_details(self, incident_id):
         """
@@ -159,15 +176,15 @@ class RAGChatbot:
 def main():
     """Test RAG chatbot functionality"""
     
-    print("🧪 Testing RAG Chatbot\n")
+    logger.info("🧪 Testing RAG Chatbot\n")
     
     try:
         # Initialize chatbot
         chatbot = RAGChatbot()
         
-        print("\n" + "="*60)
-        print("Interactive Test")
-        print("="*60)
+        logger.info("\n" + "="*60)
+        logger.info("Interactive Test")
+        logger.info("="*60)
         
         # Test queries
         test_queries = [
@@ -178,37 +195,37 @@ def main():
         ]
         
         for i, query in enumerate(test_queries, 1):
-            print(f"\n{'='*60}")
-            print(f"Query {i}: {query}")
-            print("="*60)
+            logger.info(f"\n{'='*60}")
+            logger.info(f"Query {i}: {query}")
+            logger.info("="*60)
             
             response = chatbot.chat(query)
             
-            print(f"\n📋 Applied Filters: {response['applied_filters']}")
-            print(f"🔖 Retrieved Incidents: {', '.join(response['retrieved_incidents'][:3])}...")
-            print(f"\n💬 Response:\n")
-            print(response['answer'])
-            print()
+            logger.info(f"\n📋 Applied Filters: {response['applied_filters']}")
+            logger.info(f"🔖 Retrieved Incidents: {', '.join(response['retrieved_incidents'][:3])}...")
+            logger.info(f"\n💬 Response:\n")
+            logger.info(response['answer'])
+            logger.info("")
         
         # Display conversation history
-        print("\n" + "="*60)
-        print("Conversation History")
-        print("="*60)
+        logger.info("\n" + "="*60)
+        logger.info("Conversation History")
+        logger.info("="*60)
         
         history = chatbot.get_history()
-        print(f"\nTotal messages: {len(history)}")
-        print(f"Exchanges: {len(history) // 2}")
+        logger.info(f"\nTotal messages: {len(history)}")
+        logger.info(f"Exchanges: {len(history) // 2}")
         
         for msg in history:
-            print(f"\n{msg['role'].upper()}: {msg['content'][:100]}...")
+            logger.info(f"\n{msg['role'].upper()}: {msg['content'][:100]}...")
         
-        print("\n✅ RAG Chatbot test completed")
+        logger.info("\n✅ RAG Chatbot test completed")
         
     except FileNotFoundError as e:
-        print(f"\n❌ Error: {e}")
-        print("\nPlease ensure you have:")
-        print("1. Generated synthetic data: python data_generator.py")
-        print("2. Built ChromaDB index: python embedder.py")
+        logger.error(f"\n❌ Error: {e}")
+        logger.info("\nPlease ensure you have:")
+        logger.info("1. Generated synthetic data: python data_generator.py")
+        logger.info("2. Built ChromaDB index: python embedder.py")
 
 
 if __name__ == "__main__":
